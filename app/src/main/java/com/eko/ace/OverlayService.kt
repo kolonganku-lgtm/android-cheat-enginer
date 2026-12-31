@@ -83,9 +83,13 @@ class OverlayService : Service() {
         fun edit(off: Long, current: Long) {
             val bytes = scanSize
             val name = field("Nama cheat (misal EXP)", InputType.TYPE_CLASS_TEXT)
-            val value = field("Value desimal", number).apply { setText(current.toString()) }
+            val value = field("Value", number or InputType.TYPE_NUMBER_FLAG_DECIMAL).apply { setText(current.toString()) }
             val preview = TextView(this).apply { setTextColor(0xff80ff80.toInt()) }
-            fun line() = pnach(off, value.text.toString().toLongOrNull(), bytes)
+            var isFloat = false
+            fun raw(): Long? = if (isFloat)
+                value.text.toString().toFloatOrNull()?.toRawBits()?.toLong()?.and(0xffffffffL)
+                else value.text.toString().toLongOrNull()
+            fun line() = pnach(off, raw(), bytes)
             fun update() { preview.text = line() ?: "Nilai kosong atau terlalu besar" }
             value.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -97,9 +101,15 @@ class OverlayService : Service() {
             editor.addView(TextView(this).apply { setTextColor(-1); text = "Edit 0x%08X (%d byte)".format(off, bytes) })
             editor.addView(name)
             editor.addView(value)
+            if (bytes == 4) editor.addView(button("Mode: Int") { b ->
+                val bits = raw()
+                isFloat = !isFloat
+                b.text = if (isFloat) "Mode: Float" else "Mode: Int"
+                value.setText(if (bits == null) "" else if (isFloat) Float.fromBits(bits.toInt()).toString() else bits.toString())
+            })
             editor.addView(preview)
             editor.addView(row(button("Tulis") {
-                val v = value.text.toString().toLongOrNull()
+                val v = raw()
                 if (v != null && line() != null) task { s ->
                     s.write(off, v, bytes); ui.post { status.text = "Tertulis ke game" }
                 }
@@ -118,7 +128,9 @@ class OverlayService : Service() {
             status.text = message
             list.removeAllViews()
             for (k in r.indices step 2) {
-                list.addView(button("0x%08X = %d".format(r[k], r[k + 1])) { edit(r[k], r[k + 1]) })
+                val f = Float.fromBits(r[k + 1].toInt())
+                val hint = if (scanSize == 4 && Math.abs(f) >= 0.01f && Math.abs(f) <= 1e7f) "  (float $f)" else ""
+                list.addView(button("0x%08X = %d".format(r[k], r[k + 1]) + hint) { edit(r[k], r[k + 1]) })
             }
         }
 
